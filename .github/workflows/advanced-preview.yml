@@ -1,0 +1,568 @@
+name: Build Sketchware Advanced v0.2
+"on":
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact Sketchware Pro v7.0.0
+        uses: actions/checkout@v4
+        with:
+          repository: Sketchware-Pro/Sketchware-Pro
+          ref: 6cb661804e4319eca970fa59d72da16203828a4a
+          persist-credentials: false
+      - name: Apply Advanced Gradle v0.2 source patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 6cb661804e4319eca970fa59d72da16203828a4a
+          cat > "$RUNNER_TEMP/advanced.patch" <<'PATCH_EOF'
+          --- /dev/null
+          +++ b/ADVANCED_GRADLE_PREVIEW.md
+          @@ -0,0 +1,37 @@
+          +# Advanced Gradle Mode — personal development preview 0.1
+          +
+          +Based on the supplied Sketchware Pro v7.0.0 archive. Android Code Studio (ACS) dev was inspected as a technical reference, not merged or copied. The upstream licenses are different: Sketchware Pro describes itself as source-available for personal improvements, while ACS is GPLv3. Review permissions before distributing or uploading any modified source. The original LICENSE.md is retained.
+          +
+          +## What is implemented
+          +
+          +- A new Advanced Gradle Mode drawer destination, separate from the original project editor and compiler.
+          +- ZIP import into `SketchwareGradle/projects` on shared storage, including ZIP traversal checks, a 50,000 entry/2 GiB uncompressed limit, and cleanup of failed imports. Git submodules and symlinks are not reconstructed by the ZIP importer. Use a complete checkout when required.
+          +- Existing Gradle folder entry, wrapper/settings validation, task selection (`tasks`, `assembleDebug`, `assembleRelease`, `bundleRelease`).
+          +- Explicit build preparation, generating a shell script in `SketchwareGradle/runs/<id>`. No Gradle code executes until you paste the command in a compatible terminal. It uses a temporary private terminal workspace, existing JDK/SDK and optional executable AAPT2 override. Outputs and exit status are copied to the shared run directory; the temporary copy is removed on normal exit.
+          +- Result refresh, last 32 KiB of logs, artifact folder path, and a manual GitHub Actions preview workflow (not run here).
+          +
+          +## First compile of this modified IDE
+          +
+          +Use a local desktop Android Studio installation or, if authorized to host this source privately, the manual `Advanced Gradle Preview APK` workflow. The original source uses AGP 8.12.0, Gradle 8.13, JDK 17, compile SDK 36 and target SDK 28. The original upstream automation is retained; disable it in a personal repository if you do not want its Telegram/deployment steps. The package name, version and test signing config are unchanged. Android may reject installing over your existing Sketchware due to different signing keys; back up all projects first. Do not uninstall your only working IDE just to test this preview.
+          +
+          +## Using Advanced Gradle Mode
+          +
+          +1. Install the compiled preview only after backing up projects. Open the drawer and choose Advanced Gradle Mode.
+          +2. Import a trusted, complete Gradle ZIP or type the root path on shared storage. It must contain `settings.gradle`/`settings.gradle.kts` and the Gradle wrapper files.
+          +3. Install/configure a compatible terminal environment separately (e.g. ACS terminal). Verify `java -version`, `echo "$ANDROID_HOME"`, `ls "$HOME/android-sdk"`. Give the terminal access to shared storage. Termux alone does not provide a complete compatible SDK/NDK; it needs a separate toolchain setup. The script looks for `$HOME/.androidide/aapt2` or `aapt2` on PATH, or honors `AAPT2_OVERRIDE`.
+          +4. Select `tasks` first, tap Prepare build & copy command, then paste the command into the terminal. Run only source and generated scripts you trust; shared storage is not a secure boundary, and Gradle executes project-defined code.
+          +5. Return to the preview, tap Refresh build result. If `tasks` succeeds, try `assembleDebug` on a small project before a native emulator project.
+          +6. If a build succeeds, APK/AAB files (if any) appear under the displayed `artifacts` directory with module-relative paths. A successful `tasks` invocation does not create an APK. Failed or killed terminals may leave a run marked started; prepare a new run. The app does not manage or cancel external processes.
+          +
+          +## Not yet implemented or verified
+          +
+          +No internal Gradle Tooling API, NDK installer, CMake manager, Git UI, source editor for imported Gradle projects, automatic toolchain downloads, or integration of the Omnidroid/RetroArch sources. This preview does not make NDK/AGP compatibility automatic. Native projects need Android-host-compatible tools, appropriate SDK/NDK versions, full submodules, and potentially additional patches. Any build logic relying on original absolute paths or files outside the project may fail in the private copy.
+          +
+          +The Android application itself was not compiled because the execution environment has no Android SDK/Gradle installation. The two pure-Java helpers were compiled with the available JDK and tested on Linux with a mock Gradle wrapper. The Android manifest was parsed. No on-device UI, actual Gradle APK, native emulator build or regression test of the existing Sketchware features was performed.
+          +
+          +## Local helper tests
+          +
+          +Run `bash advanced-tests/run.sh` with JDK 17+ and Bash on Linux. Tests include valid ZIP extraction, unsafe path rejection, missing Gradle root, task validation, shell quoting, script syntax, mocked build success and failure, artifact copying and duplicate run rejection. These tests do not compile an Android application.
+          +
+          +## Preview v0.2
+          +Adds module-qualified/custom single Gradle tasks, optional offline mode, and an explicitly confirmed Termux RUN_COMMAND integration. Termux is an optional external backend, not a bundled compiler. Configure its SDK/JDK/NDK/CMake separately; use the official RUN_COMMAND permission and allow-external-apps setting only for trusted apps. No automatic execution on import. Copy-command fallback remains. Existing Sketchware compiler and package name remain unchanged; back up projects before installing a differently signed build.
+          --- /dev/null
+          +++ b/advanced-tests/run.sh
+          @@ -0,0 +1,17 @@
+          +#!/usr/bin/env bash
+          +set -eu
+          +cd "$(dirname "$0")/.."
+          +tmp=$(mktemp -d)
+          +trap 'rm -rf "$tmp"' EXIT
+          +javac -d "$tmp/classes" app/src/main/java/pro/sketchware/advanced/{GradleJob,ProjectZip}.java advanced-tests/GradleJobTest.java
+          +java -cp "$tmp/classes" GradleJobTest "$tmp/test"
+          +mkdir -p "$tmp/sdk" "$tmp/home"
+          +export ANDROID_HOME="$tmp/sdk" HOME="$tmp/home"
+          +bash -n "$tmp/test/run/run.sh"
+          +bash "$tmp/test/run/run.sh"
+          +test "$(cat "$tmp/test/run/exit.txt")" = 0
+          +test -f "$tmp/test/run/artifacts/app/build/outputs/apk/debug/app-debug.apk"
+          +if bash "$tmp/test/fail/run.sh"; then echo 'Expected failure'; exit 1; fi
+          +test "$(cat "$tmp/test/fail/exit.txt")" = 42
+          +if bash "$tmp/test/run/run.sh"; then echo 'Expected duplicate run rejection'; exit 1; fi
+          +echo 'Mock terminal success, failure, artifact copy and duplicate-run tests passed.'
+          --- /dev/null
+          +++ b/advanced-tests/GradleJobTest.java
+          @@ -0,0 +1,40 @@
+          +import pro.sketchware.advanced.*;
+          +import java.io.*;
+          +import java.nio.file.*;
+          +import java.util.zip.*;
+          +
+          +public class GradleJobTest {
+          +    static void check(boolean v) { if (!v) throw new AssertionError(); }
+          +    static byte[] zip(String[] entries) throws Exception {
+          +        ByteArrayOutputStream b = new ByteArrayOutputStream();
+          +        try (ZipOutputStream z = new ZipOutputStream(b)) {
+          +            for (String name : entries) { z.putNextEntry(new ZipEntry(name)); z.write("x".getBytes()); z.closeEntry(); }
+          +        }
+          +        return b.toByteArray();
+          +    }
+          +    public static void main(String[] args) throws Exception {
+          +        File base = new File(args[0]); base.mkdirs();
+          +        File root = new File(base,"project with 'quote'"); root.mkdirs();
+          +        Files.writeString(new File(root,"settings.gradle").toPath(), "");
+          +        new File(root,"gradle/wrapper").mkdirs();
+          +        Files.writeString(new File(root,"gradle/wrapper/gradle-wrapper.jar").toPath(), "mock");
+          +        Files.writeString(new File(root,"gradle/wrapper/gradle-wrapper.properties").toPath(), "mock");
+          +        Files.writeString(new File(root,"gradlew").toPath(), "#!/bin/bash\nset -e\n[ \"$1\" = assembleDebug ] || exit 42\nmkdir -p app/build/outputs/apk/debug\nprintf mock > app/build/outputs/apk/debug/app-debug.apk\n");
+          +        File run = new File(base,"run"); run.mkdirs();
+          +        Files.writeString(new File(run,"run.sh").toPath(), GradleJob.script(root, run, "assembleDebug"));
+          +        File fail = new File(base,"fail"); fail.mkdirs();
+          +        Files.writeString(new File(fail,"run.sh").toPath(), GradleJob.script(root, fail, "assembleRelease"));
+          +        try { GradleJob.script(root, run, "bad; command"); throw new AssertionError(); } catch(IOException expected) {}
+          +        check(GradleJob.script(root, run, ":app:assembleFreeDynamicDebug", true).contains("args+=(--offline)"));
+          +        for (String bad : new String[]{"--offline", "a b", "a$(id)", "a;id", "a::b"}) {
+          +            try { GradleJob.validate(root,bad); throw new AssertionError(bad); } catch(IOException expected) {}
+          +        }
+          +        File extracted = ProjectZip.extract(new ByteArrayInputStream(zip(new String[]{"repo/settings.gradle.kts","repo/gradlew"})), new File(base,"valid"));
+          +        check(extracted.getName().equals("repo"));
+          +        try { ProjectZip.extract(new ByteArrayInputStream(zip(new String[]{"../escape"})), new File(base,"invalid")); throw new AssertionError(); } catch(IOException expected) {}
+          +        check(!new File(base,"escape").exists()); check(!new File(base,"invalid").exists());
+          +        try { ProjectZip.extract(new ByteArrayInputStream(zip(new String[]{"no-root.txt"})), new File(base,"no-root")); throw new AssertionError(); } catch(IOException expected) {}
+          +        check(!new File(base,"no-root").exists());
+          +        System.out.println("Java validation and ZIP tests passed");
+          +    }
+          +}
+          --- a/app/src/main/java/com/besome/sketch/MainDrawer.java
+          +++ b/app/src/main/java/com/besome/sketch/MainDrawer.java
+          @@ -30,6 +30,7 @@
+           import pro.sketchware.utility.UI;
+           
+           public class MainDrawer extends NavigationView {
+          +    private static final int ADVANCED_GRADLE = 0x0f770001;
+               private static final int DEF_STYLE_RES = R.style.Widget_SketchwarePro_NavigationView_Main;
+           
+               public MainDrawer(@NonNull Context context) {
+          @@ -56,6 +57,8 @@
+           
+                   addHeaderView(headerView);
+                   inflateMenu(R.menu.main_drawer_menu);
+          +        getMenu().add(0, ADVANCED_GRADLE, 0, "Advanced Gradle Mode")
+          +                .setIcon(R.drawable.ic_mtrl_settings);
+                   setNavigationItemSelectedListener(item -> {
+                       initializeSocialLinks(item.getItemId());
+                       initializeDrawerItems(item.getItemId());
+          @@ -84,7 +87,9 @@
+           
+               private void initializeDrawerItems(@IdRes int id) {
+                   Activity activity = unwrap(getContext());
+          -        if (id == R.id.about_team) {
+          +        if (id == ADVANCED_GRADLE) {
+          +            activity.startActivity(new Intent(activity, pro.sketchware.advanced.AdvancedGradleActivity.class));
+          +        } else if (id == R.id.about_team) {
+                       Intent intent = new Intent(activity, AboutActivity.class);
+                       intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                       activity.startActivity(intent);
+          --- /dev/null
+          +++ b/app/src/main/java/pro/sketchware/advanced/ProjectZip.java
+          @@ -0,0 +1,64 @@
+          +package pro.sketchware.advanced;
+          +
+          +import java.io.File;
+          +import java.io.FileOutputStream;
+          +import java.io.IOException;
+          +import java.io.InputStream;
+          +import java.util.zip.ZipEntry;
+          +import java.util.zip.ZipInputStream;
+          +
+          +/** Bounded extraction into a newly created workspace, never into existing projects. */
+          +public final class ProjectZip {
+          +    private ProjectZip() {}
+          +    public static File extract(InputStream input, File output) throws IOException {
+          +        if (input == null) throw new IOException("Cannot read ZIP");
+          +        if (!output.mkdir()) throw new IOException("Cannot create import workspace");
+          +        String prefix = output.getCanonicalPath() + File.separator;
+          +        int entries = 0;
+          +        long total = 0;
+          +        byte[] bytes = new byte[32768];
+          +        try (ZipInputStream zip = new ZipInputStream(input)) {
+          +            ZipEntry entry;
+          +            while ((entry = zip.getNextEntry()) != null) {
+          +                if (++entries > 50000) throw new IOException("ZIP has too many entries");
+          +                String name = entry.getName();
+          +                if (name.startsWith("/") || name.contains("\\")) throw new IOException("Unsafe ZIP path");
+          +                File file = new File(output, name).getCanonicalFile();
+          +                if (!file.getPath().startsWith(prefix)) throw new IOException("Unsafe ZIP path");
+          +                if (entry.isDirectory()) {
+          +                    if (!file.isDirectory() && !file.mkdirs()) throw new IOException("Cannot create " + name);
+          +                } else {
+          +                    File parent = file.getParentFile();
+          +                    if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("Cannot create folder");
+          +                    if (!file.createNewFile()) throw new IOException("Duplicate ZIP entry: " + name);
+          +                    try (FileOutputStream out = new FileOutputStream(file)) {
+          +                        int n;
+          +                        while ((n = zip.read(bytes)) != -1) {
+          +                            total += n;
+          +                            if (total > 2L * 1024 * 1024 * 1024) throw new IOException("ZIP exceeds 2 GiB extracted limit");
+          +                            out.write(bytes, 0, n);
+          +                        }
+          +                    }
+          +                }
+          +                zip.closeEntry();
+          +            }
+          +            if (entries == 0) throw new IOException("Empty or invalid ZIP");
+          +            File current = output;
+          +            for (int i = 0; i < 8; i++) {
+          +                if (new File(current, "settings.gradle").isFile() || new File(current, "settings.gradle.kts").isFile()) return current;
+          +                File[] children = current.listFiles(f -> f.isDirectory() && !f.getName().equals("__MACOSX"));
+          +                if (children == null || children.length != 1) break;
+          +                current = children[0];
+          +            }
+          +            throw new IOException("No Gradle root found. Use a complete project ZIP.");
+          +        } catch (IOException | RuntimeException e) {
+          +            delete(output);
+          +            throw e;
+          +        }
+          +    }
+          +    private static void delete(File file) {
+          +        File[] children = file.listFiles();
+          +        if (children != null) for (File child : children) delete(child);
+          +        file.delete();
+          +    }
+          +}
+          --- /dev/null
+          +++ b/app/src/main/java/pro/sketchware/advanced/GradleJob.java
+          @@ -0,0 +1,73 @@
+          +package pro.sketchware.advanced;
+          +
+          +import java.io.File;
+          +import java.io.IOException;
+          +import java.util.Arrays;
+          +import java.util.List;
+          +
+          +/** An explicit, external terminal build. No shell execution inside Sketchware. */
+          +public final class GradleJob {
+          +    public static final List<String> TASKS = Arrays.asList("tasks", "assembleDebug", "assembleRelease", "bundleRelease", "Custom task");
+          +    private GradleJob() {}
+          +
+          +    public static String quote(String value) {
+          +        return "'" + value.replace("'", "'\"'\"'") + "'";
+          +    }
+          +
+          +    public static void validate(File root, String task) throws IOException {
+          +        if (task == null || !task.matches("[A-Za-z0-9_][A-Za-z0-9_.-]*(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)*|:(?:[A-Za-z0-9_][A-Za-z0-9_.-]*:)*[A-Za-z0-9_][A-Za-z0-9_.-]*")) throw new IOException("Enter one Gradle task, e.g. :app:assembleDebug");
+          +        if (!root.isDirectory()) throw new IOException("Project directory not found");
+          +        if (!new File(root, "settings.gradle").isFile() && !new File(root, "settings.gradle.kts").isFile())
+          +            throw new IOException("Select the Gradle root (settings.gradle or settings.gradle.kts)");
+          +        for (String file : new String[]{"gradlew", "gradle/wrapper/gradle-wrapper.jar", "gradle/wrapper/gradle-wrapper.properties"}) {
+          +            if (!new File(root, file).isFile()) throw new IOException("Missing " + file + ". Clone the complete repository first.");
+          +        }
+          +    }
+          +
+          +    public static String script(File root, File run, String task) throws IOException {
+          +        return script(root, run, task, false);
+          +    }
+          +
+          +    public static String script(File root, File run, String task, boolean offline) throws IOException {
+          +        validate(root, task);
+          +        return "#!/usr/bin/env bash\n" +
+          +                "set -eu\n" +
+          +                "src=" + quote(root.getCanonicalPath()) + "\n" +
+          +                "run=" + quote(run.getCanonicalPath()) + "\n" +
+          +                "task=" + quote(task) + "\n" +
+          +                "mkdir -p \"$run\"\n" +
+          +                "if [ -e \"$run/started\" ]; then echo 'Job already started. Prepare a new job.'; exit 1; fi\n" +
+          +                "(set -C; : > \"$run/started\") || exit 1\n" +
+          +                "echo \"Build log: $run/build.log\"\n" +
+          +                "exec > \"$run/build.log\" 2>&1\n" +
+          +                "work=''\n" +
+          +                "finish() { rc=$?; trap - EXIT; if [ -n \"$work\" ]; then rm -rf -- \"$work\" || true; fi; printf '%s\\n' \"$rc\" > \"$run/exit.tmp\"; mv -f \"$run/exit.tmp\" \"$run/exit.txt\"; exit \"$rc\"; }\n" +
+          +                "trap finish EXIT\ntrap 'exit 130' INT\ntrap 'exit 143' TERM\n" +
+          +                "command -v java >/dev/null || { echo 'Install a compatible JDK first.'; exit 2; }\n" +
+          +                "export ANDROID_HOME=\"${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}\"\n" +
+          +                "export ANDROID_SDK_ROOT=\"$ANDROID_HOME\"\n" +
+          +                "[ -d \"$ANDROID_HOME\" ] || { echo 'Android SDK not found; configure ANDROID_HOME.'; exit 2; }\n" +
+          +                "java -version\necho \"SDK: $ANDROID_HOME\"\n" +
+          +                "for t in cmake ninja clang; do command -v \"$t\" || true; done\n" +
+          +                "work=$(mktemp -d \"$HOME/.sketchware-gradle.XXXXXXXX\")\n" +
+          +                "echo 'Copying project to executable private workspace...'\n" +
+          +                "mkdir -p \"$work/project\"\n" +
+          +                "# Avoid copying prior outputs; preserve source files and Git metadata.\n" +
+          +                "tar -C \"$src\" --exclude='./.gradle' --exclude='*/.gradle' --exclude='*/build/outputs' -cf \"$work/source.tar\" .\n" +
+          +                "tar -C \"$work/project\" -xf \"$work/source.tar\"\nrm -f \"$work/source.tar\"\n" +
+          +                "cd \"$work/project\"\n" +
+          +                "# A host-specific sdk.dir would otherwise override the terminal SDK.\n" +
+          +                "if [ -f local.properties ]; then sed '/^[[:space:]]*sdk\\.dir[[:space:]]*=/d' local.properties > local.properties.zen-tmp; mv local.properties.zen-tmp local.properties; fi\n" +
+          +                "printf '\\nsdk.dir=%s\\n' \"$ANDROID_HOME\" >> local.properties\n" +
+          +                "args=(\"$task\" --no-daemon --console=plain --stacktrace)\n" +
+          +                (offline ? "args+=(--offline)\n" : "") +
+          +                "aapt=\"${AAPT2_OVERRIDE:-$HOME/.androidide/aapt2}\"\n" +
+          +                "if [ ! -x \"$aapt\" ]; then aapt=$(command -v aapt2 || true); fi\n" +
+          +                "if [ -n \"$aapt\" ] && [ -x \"$aapt\" ]; then args+=(\"-Pandroid.aapt2FromMavenOverride=$aapt\"); fi\n" +
+          +                "bash ./gradlew \"${args[@]}\"\n" +
+          +                "mkdir -p \"$run/artifacts\"\n" +
+          +                "find . -type f -path '*/build/outputs/*' \\( -name '*.apk' -o -name '*.aab' \\) -print0 > \"$work/artifacts.list\"\n" +
+          +                "while IFS= read -r -d '' f; do dest=\"$run/artifacts/${f#./}\"; mkdir -p \"$(dirname \"$dest\")\"; cp -- \"$f\" \"$dest\"; done < \"$work/artifacts.list\"\n" +
+          +                "echo 'Gradle completed successfully.'\n";
+          +    }
+          +}
+          --- /dev/null
+          +++ b/app/src/main/java/pro/sketchware/advanced/AdvancedGradleActivity.java
+          @@ -0,0 +1,204 @@
+          +package pro.sketchware.advanced;
+          +
+          +import android.content.ClipData;
+          +import android.content.ClipboardManager;
+          +import android.content.Context;
+          +import android.content.Intent;
+          +import android.content.SharedPreferences;
+          +import android.graphics.Typeface;
+          +import android.os.Bundle;
+          +import android.os.Environment;
+          +import android.text.InputType;
+          +import android.view.ViewGroup;
+          +import android.widget.ArrayAdapter;
+          +import android.widget.EditText;
+          +import android.widget.LinearLayout;
+          +import android.widget.ScrollView;
+          +import android.widget.Spinner;
+          +import android.widget.CheckBox;
+          +import android.content.pm.PackageManager;
+          +import android.widget.AdapterView;
+          +import android.view.View;
+          +import android.widget.TextView;
+          +import android.widget.Toast;
+          +import androidx.appcompat.app.AppCompatActivity;
+          +import com.google.android.material.appbar.MaterialToolbar;
+          +import com.google.android.material.button.MaterialButton;
+          +import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+          +import java.io.File;
+          +import java.io.IOException;
+          +import java.io.InputStream;
+          +import java.io.RandomAccessFile;
+          +import java.nio.charset.StandardCharsets;
+          +import java.nio.file.Files;
+          +import java.util.UUID;
+          +
+          +/** Phase-one workspace; external terminal provides the actual Android toolchain. */
+          +public class AdvancedGradleActivity extends AppCompatActivity {
+          +    private static final int PICK_ZIP = 771;
+          +    private SharedPreferences prefs;
+          +    private EditText project, customTask;
+          +    private CheckBox offline;
+          +    private boolean launchAfterPermission;
+          +    private Spinner tasks;
+          +    private TextView status, logs;
+          +    private MaterialButton importButton, prepareButton;
+          +    private boolean importing;
+          +    private File workspace() { return new File(Environment.getExternalStorageDirectory(), "SketchwareGradle"); }
+          +    private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+          +    @Override public void onCreate(Bundle state) {
+          +        super.onCreate(state);
+          +        prefs = getSharedPreferences("advanced_gradle_v1", MODE_PRIVATE);
+          +        LinearLayout screen = new LinearLayout(this); screen.setOrientation(LinearLayout.VERTICAL);
+          +        MaterialToolbar toolbar = new MaterialToolbar(this); toolbar.setTitle("Advanced Gradle Mode");
+          +        toolbar.setNavigationIcon(pro.sketchware.R.drawable.ic_back_ios_24);
+          +        toolbar.setNavigationOnClickListener(v -> finish());
+          +        screen.addView(toolbar, new LinearLayout.LayoutParams(-1, dp(56)));
+          +        ScrollView scroll = new ScrollView(this); screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+          +        LinearLayout body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(dp(16),dp(12),dp(16),dp(24)); scroll.addView(body);
+          +        label(body, "GRADLE WORKSPACE", true);
+          +        label(body, "Import a complete Gradle project ZIP or enter its shared-storage root. Existing Sketchware projects are untouched. Builds use a separately configured Android Code Studio or Termux terminal.", false);
+          +        project = new EditText(this); project.setSingleLine(true); project.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+          +        project.setHint("/storage/emulated/0/MyProject"); project.setText(prefs.getString("project", "")); body.addView(project);
+          +        importButton = button(body, "Import project ZIP", this::pickZip);
+          +        label(body, "Gradle task", true);
+          +        tasks = new Spinner(this); ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, GradleJob.TASKS); tasks.setAdapter(adapter); tasks.setSelection(1); body.addView(tasks);
+          +        customTask = new EditText(this); customTask.setSingleLine(true); customTask.setHint(":app:assembleDebug");
+          +        customTask.setText(prefs.getString("custom_task", ":app:assembleDebug")); body.addView(customTask);
+          +        tasks.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+          +            public void onItemSelected(AdapterView<?> parent, View v, int position, long id) { customTask.setVisibility("Custom task".equals(tasks.getSelectedItem()) ? View.VISIBLE : View.GONE); }
+          +            public void onNothingSelected(AdapterView<?> parent) { customTask.setVisibility(View.GONE); }
+          +        });
+          +        offline = new CheckBox(this); offline.setText("Offline build (cached dependencies only)"); offline.setChecked(prefs.getBoolean("offline", false)); body.addView(offline);
+          +        prepareButton = button(body, "Prepare build & copy command", this::confirmBuild);
+          +        button(body, "Run prepared build in Termux", this::confirmTermux);
+          +        button(body, "Termux setup instructions", this::termuxHelp);
+          +        button(body, "Copy last command", this::copyLast);
+          +        button(body, "Refresh build result", this::refresh);
+          +        label(body, "BUILD STATUS", true); status = label(body, "No build prepared", false);
+          +        label(body, "Build logs (last 32 KiB)", true); logs = label(body, "", false); logs.setTypeface(Typeface.MONOSPACE); logs.setTextIsSelectable(true);
+          +        setContentView(screen); refresh();
+          +    }
+          +    private TextView label(LinearLayout parent, String text, boolean bold) {
+          +        TextView v = new TextView(this); v.setText(text); v.setTextSize(bold ? 15 : 14); if (bold) v.setTypeface(Typeface.DEFAULT, Typeface.BOLD); v.setPadding(0,dp(8),0,dp(6)); parent.addView(v); return v;
+          +    }
+          +    private MaterialButton button(LinearLayout parent, String text, Runnable click) {
+          +        MaterialButton b = new MaterialButton(this); b.setText(text); b.setAllCaps(false); b.setOnClickListener(v -> click.run()); parent.addView(b, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)); return b;
+          +    }
+          +    private void pickZip() {
+          +        if (importing) return;
+          +        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT); intent.setType("*/*"); intent.addCategory(Intent.CATEGORY_OPENABLE);
+          +        startActivityForResult(intent, PICK_ZIP);
+          +    }
+          +    @Override protected void onActivityResult(int request, int result, Intent data) {
+          +        super.onActivityResult(request, result, data);
+          +        if (request != PICK_ZIP || result != RESULT_OK || data == null || data.getData() == null || importing) return;
+          +        android.net.Uri uri = data.getData(); importing = true; importButton.setEnabled(false); prepareButton.setEnabled(false); status.setText("Importing project ZIP…");
+          +        new Thread(() -> {
+          +            try {
+          +                File parent = new File(workspace(), "projects");
+          +                if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("Shared storage unavailable. Grant Sketchware storage access.");
+          +                File dest = new File(parent, "project-" + UUID.randomUUID());
+          +                File root;
+          +                try (InputStream input = getContentResolver().openInputStream(uri)) { root = ProjectZip.extract(input, dest); }
+          +                String path = root.getAbsolutePath(); prefs.edit().putString("project", path).apply();
+          +                runOnUiThread(() -> { if (!isDestroyed()) { project.setText(path); status.setText("Imported. Select a task and prepare build."); endImport(); } });
+          +            } catch (Exception e) { runOnUiThread(() -> { if (!isDestroyed()) { status.setText("Import failed: " + e.getMessage()); endImport(); } }); }
+          +        }, "gradle-zip-import").start();
+          +    }
+          +    private void endImport() { importing = false; importButton.setEnabled(true); prepareButton.setEnabled(true); }
+          +    private void confirmBuild() {
+          +        if (importing) return;
+          +        new MaterialAlertDialogBuilder(this).setTitle("Build trusted source only")
+          +            .setMessage("Gradle executes project scripts and plugins. Only run source you trust. This creates a command for your external terminal; no build starts automatically. The project will be copied to private terminal storage.")
+          +            .setNegativeButton("Cancel", null).setPositiveButton("Prepare", (d,w) -> prepare()).show();
+          +    }
+          +    private void prepare() {
+          +        try {
+          +            File root = new File(project.getText().toString().trim()).getCanonicalFile();
+          +            String shared = Environment.getExternalStorageDirectory().getCanonicalPath();
+          +            if (!root.getPath().startsWith(shared + File.separator)) throw new IOException("Use a project under shared storage");
+          +            String task = tasks.getSelectedItem().toString();
+          +            if ("Custom task".equals(task)) task = customTask.getText().toString().trim();
+          +            GradleJob.validate(root, task);
+          +            File run = new File(new File(workspace(), "runs"), UUID.randomUUID().toString());
+          +            if (run.getCanonicalPath().startsWith(root.getCanonicalPath() + File.separator)) throw new IOException("Choose a project outside the build output folder");
+          +            if (!run.mkdirs()) throw new IOException("Cannot create build folder; grant storage access");
+          +            byte[] script = GradleJob.script(root, run, task, offline.isChecked()).getBytes(StandardCharsets.UTF_8);
+          +            File privateJobs = new File(getFilesDir(), "advanced-gradle-jobs");
+          +            if (!privateJobs.isDirectory() && !privateJobs.mkdirs()) throw new IOException("Cannot create private job directory");
+          +            Files.write(new File(privateJobs, run.getName() + ".sh").toPath(), script);
+          +            Files.write(new File(run, "run.sh").toPath(), script);
+          +            prefs.edit().putString("project", root.getAbsolutePath()).putString("last_run", run.getAbsolutePath()).putString("custom_task", customTask.getText().toString()).putBoolean("offline", offline.isChecked()).apply();
+          +            copyLast(); refresh();
+          +        } catch (Exception e) { status.setText("Cannot prepare: " + e.getMessage()); }
+          +    }
+          +    private static final String TERMUX_PERMISSION = "com.termux.permission.RUN_COMMAND";
+          +    private void termuxHelp() {
+          +        new MaterialAlertDialogBuilder(this).setTitle("Termux build backend")
+          +            .setMessage("Install official Termux and configure a compatible Android SDK, JDK, Gradle and native toolchain separately. Run termux-setup-storage. In ~/.termux/termux.properties set allow-external-apps = true, then run termux-reload-settings. Grant RUN_COMMAND only to trusted apps; it permits running commands with Termux's access. This app does not install toolchains automatically. You can instead use the copied command in a configured terminal.")
+          +            .setPositiveButton("OK", null).show();
+          +    }
+          +    private void confirmTermux() {
+          +        if (importing) return;
+          +        String path = prefs.getString("last_run", "");
+          +        if (path.isEmpty() || !new File(path, "run.sh").isFile()) { status.setText("Prepare a build first."); return; }
+          +        if (new File(path, "started").exists()) { status.setText("This job already started. Prepare a new build to retry."); return; }
+          +        new MaterialAlertDialogBuilder(this).setTitle("Run prepared build?")
+          +            .setMessage("This executes the last prepared project through Termux. Shared project files can change after preparation. Only proceed with trusted source and a configured toolchain.")
+          +            .setNegativeButton("Cancel", null).setPositiveButton("Run", (d,w) -> {
+          +                if (checkSelfPermission(TERMUX_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+          +                    launchAfterPermission = true; requestPermissions(new String[]{TERMUX_PERMISSION}, 772);
+          +                } else launchTermux();
+          +            }).show();
+          +    }
+          +    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grants) {
+          +        super.onRequestPermissionsResult(requestCode, permissions, grants);
+          +        if (requestCode == 772 && launchAfterPermission) {
+          +            launchAfterPermission = false;
+          +            if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) launchTermux();
+          +            else status.setText("Termux permission not granted. Use the copied command instead.");
+          +        }
+          +    }
+          +    private void launchTermux() {
+          +        try {
+          +            File script = new File(prefs.getString("last_run", ""), "run.sh").getCanonicalFile();
+          +            if (!script.isFile() || !script.getPath().startsWith(new File(workspace(), "runs").getCanonicalPath() + File.separator)) throw new IOException("Invalid prepared job");
+          +            if (new File(script.getParentFile(), "started").exists()) throw new IOException("Prepare a new job to retry");
+          +            Intent intent = new Intent("com.termux.RUN_COMMAND");
+          +            intent.setClassName("com.termux", "com.termux.app.RunCommandService");
+          +            intent.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash");
+          +            File trustedScript = new File(new File(getFilesDir(), "advanced-gradle-jobs"), script.getParentFile().getName() + ".sh");
+          +            if (!trustedScript.isFile()) throw new IOException("Prepare a new build with this version first");
+          +            String command = new String(Files.readAllBytes(trustedScript.toPath()), StandardCharsets.UTF_8);
+          +            intent.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{"-c", command});
+          +            intent.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false);
+          +            if (startService(intent) == null) throw new IOException("Termux service unavailable");
+          +            status.setText("Build request sent to Termux. Refresh results after the job starts.");
+          +        } catch (Exception e) { status.setText("Cannot launch Termux: " + e.getMessage() + "\nUse copied command or check setup."); }
+          +    }
+          +    private void copyLast() {
+          +        String path = prefs.getString("last_run", "");
+          +        if (path.isEmpty()) { Toast.makeText(this,"Prepare a build first",Toast.LENGTH_SHORT).show(); return; }
+          +        String command = "bash " + GradleJob.quote(new File(path,"run.sh").getAbsolutePath());
+          +        ((ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Gradle build command", command));
+          +        Toast.makeText(this,"Paste command into your configured terminal",Toast.LENGTH_LONG).show();
+          +    }
+          +    @Override protected void onResume() { super.onResume(); if (prefs != null && !importing) refresh(); }
+          +    private void refresh() {
+          +        String path = prefs.getString("last_run", ""); if (path.isEmpty()) return;
+          +        File run = new File(path);
+          +        try {
+          +            File exit = new File(run,"exit.txt");
+          +            if (exit.isFile()) { String code = tail(exit,128).trim(); status.setText((code.equals("0") ? "Gradle succeeded" : "Build failed (exit " + code + ")") + "\nArtifacts: " + new File(run,"artifacts")); }
+          +            else if (new File(run,"started").exists()) status.setText("Started; no final result yet (terminal may be stopped).\n" + path);
+          +            else status.setText("Prepared. Paste the copied command into Android Code Studio terminal.\n" + path);
+          +            File log = new File(run,"build.log"); logs.setText(log.isFile() ? tail(log,32768) : "No output yet.");
+          +        } catch (IOException e) { status.setText("Cannot read result: " + e.getMessage()); }
+          +    }
+          +    private static String tail(File f, int size) throws IOException {
+          +        try (RandomAccessFile in = new RandomAccessFile(f,"r")) {
+          +            int count = (int)Math.min(in.length(), size); byte[] bytes = new byte[count]; in.seek(in.length()-count); in.readFully(bytes); return new String(bytes,StandardCharsets.UTF_8);
+          +        }
+          +    }
+          +}
+          --- a/app/src/main/AndroidManifest.xml
+          +++ b/app/src/main/AndroidManifest.xml
+          @@ -15,6 +15,8 @@
+               <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+           
+          +    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+          +
+               <application
+                   android:name=".SketchApplication"
+                   android:allowBackup="true"
+          @@ -26,6 +28,9 @@
+                   android:theme="@style/Theme.SketchwarePro"
+                   android:usesCleartextTraffic="true"
+                   tools:targetApi="p">
+          +        <activity android:name=".advanced.AdvancedGradleActivity"
+          +            android:exported="false" />
+          +
+                   <activity
+                       android:name=".activities.iconcreator.IconCreatorActivity"
+                       android:exported="false"
+          PATCH_EOF
+          git apply --check "$RUNNER_TEMP/advanced.patch"
+          git apply "$RUNNER_TEMP/advanced.patch"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Setup Android SDK Manager
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '12266719'
+          packages: platform-tools
+      - name: Install SDK packages
+        run: sdkmanager --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'platform-tools'
+      - name: Test Gradle bridge
+        run: bash advanced-tests/run.sh
+      - name: Compile modified Sketchware
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash gradlew --no-daemon --console=plain :app:assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/advanced-build.log"
+      - name: Verify APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          find app/build/outputs/apk/debug -name '*.apk' -type f -print0 > "$RUNNER_TEMP/apks.list"
+          test -s "$RUNNER_TEMP/apks.list"
+          while IFS= read -r -d '' apk; do
+            unzip -tq "$apk"
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          done < "$RUNNER_TEMP/apks.list"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sketchware-advanced-v02-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sketchware-advanced-v02-build-log
+          path: ${{ runner.temp }}/advanced-build.log
+          if-no-files-found: ignore
