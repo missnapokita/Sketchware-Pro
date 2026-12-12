@@ -1,4 +1,4 @@
-name: Build Sketchware Advanced v0.3 (fixed)
+name: Build Sketchware Advanced v0.4
 'on':
   workflow_dispatch: null
 permissions:
@@ -23,20 +23,22 @@ jobs:
         ref: 6cb661804e4319eca970fa59d72da16203828a4a
         persist-credentials: false
         path: source
-    - name: Apply Advanced Gradle v0.3 source patch
+    - name: Apply Advanced Gradle v0.4 source patch
       shell: bash
       run: |
         set -euo pipefail
         input="$GITHUB_WORKSPACE/build-input/.github/workflows"
         patch="$RUNNER_TEMP/advanced.patch"
         test "$(git rev-parse HEAD)" = 6cb661804e4319eca970fa59d72da16203828a4a
-        test -s "$input/advanced-v03.part-00.txt"
-        test -s "$input/advanced-v03.part-01.txt"
-        cat "$input/advanced-v03.part-00.txt" "$input/advanced-v03.part-01.txt" | base64 --decode | gzip -d > "$patch"
-        printf '%s  %s\n' '62dd9f6f79b5ce588e658a81f1d5285ff9a19b546c039ee449275ce12b60348a' "$patch" | sha256sum -c -
+        test -s "$input/advanced-v04.part-00.txt"
+        test -s "$input/advanced-v04.part-01.txt"
+        test -s "$input/advanced-v04.part-02.txt"
+        cat "$input/advanced-v04.part-00.txt" "$input/advanced-v04.part-01.txt" "$input/advanced-v04.part-02.txt" | base64 --decode | gzip -d > "$patch"
+        printf '%s  %s\n' '3042f37b35a4fbbb0d18f57ed37b563ca6839af49bfb3af81c9000ead11fbe59' "$patch" | sha256sum -c -
         git apply --check "$patch"
         git apply "$patch"
-        test -s app/src/main/java/pro/sketchware/advanced/AdvancedStudioActivity.java
+        test -s app/src/main/java/pro/sketchware/advanced/ToolDownload.java
+        grep -Fq "Advanced Studio • v0.4" app/src/main/java/pro/sketchware/advanced/AdvancedStudioActivity.java
     - uses: actions/setup-java@v4
       with:
         distribution: temurin
@@ -67,12 +69,12 @@ jobs:
         done < "$RUNNER_TEMP/apks.list"
     - uses: actions/upload-artifact@v4
       with:
-        name: sketchware-advanced-v03-debug-apk
+        name: sketchware-advanced-v04-debug-apk
         path: source/app/build/outputs/apk/debug/*.apk
         if-no-files-found: error
     - uses: actions/upload-artifact@v4
       if: always()
       with:
-        name: sketchware-advanced-v03-build-log
+        name: sketchware-advanced-v04-build-log
         path: ${{ runner.temp }}/advanced-build.log
         if-no-files-found: ignore
