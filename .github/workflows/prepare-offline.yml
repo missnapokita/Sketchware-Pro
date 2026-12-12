@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   prepare:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Setup Gradle directory
         shell: bash
@@ -15,10 +15,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Setup Android SDK Manager
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '12266719'
+          packages: platform-tools
       - name: Install SDK packages
         shell: bash
         run: |
           set -euo pipefail
+          command -v sdkmanager
           sdkmanager --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'platform-tools'
       - name: Build and populate dependency cache
         shell: bash
