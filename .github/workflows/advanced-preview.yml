@@ -1,215 +1,78 @@
-name: Build Sketchware Advanced v0.3
-"on":
-  workflow_dispatch:
+name: Build Sketchware Advanced v0.3 (fixed)
+'on':
+  workflow_dispatch: null
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: source
     steps:
-      - name: Checkout exact Sketchware Pro v7.0.0
-        uses: actions/checkout@v4
-        with:
-          repository: Sketchware-Pro/Sketchware-Pro
-          ref: 6cb661804e4319eca970fa59d72da16203828a4a
-          persist-credentials: false
-      - name: Apply Advanced Gradle v0.3 source patch
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = 6cb661804e4319eca970fa59d72da16203828a4a
-          cat > "$RUNNER_TEMP/advanced.patch" <<'PATCH_EOF'
-          --- /dev/null
-          +++ b/ADVANCED_GRADLE_PREVIEW.md
-          @@ -0,0 +1,42 @@
-          +# Advanced Gradle Mode — personal development preview 0.1
-          +
-          +Based on the supplied Sketchware Pro v7.0.0 archive. Android Code Studio (ACS) dev was inspected as a technical reference, not merged or copied. The upstream licenses are different: Sketchware Pro describes itself as source-available for personal improvements, while ACS is GPLv3. Review permissions before distributing or uploading any modified source. The original LICENSE.md is retained.
-          +
-          +## What is implemented
-          +
-          +- A new Advanced Gradle Mode drawer destination, separate from the original project editor and compiler.
-          +- ZIP import into `SketchwareGradle/projects` on shared storage, including ZIP traversal checks, a 50,000 entry/2 GiB uncompressed limit, and cleanup of failed imports. Git submodules and symlinks are not reconstructed by the ZIP importer. Use a complete checkout when required.
-          +- Existing Gradle folder entry, wrapper/settings validation, task selection (`tasks`, `assembleDebug`, `assembleRelease`, `bundleRelease`).
-          +- Explicit build preparation, generating a shell script in `SketchwareGradle/runs/<id>`. No Gradle code executes until you paste the command in a compatible terminal. It uses a temporary private terminal workspace, existing JDK/SDK and optional executable AAPT2 override. Outputs and exit status are copied to the shared run directory; the temporary copy is removed on normal exit.
-          +- Result refresh, last 32 KiB of logs, artifact folder path, and a manual GitHub Actions preview workflow (not run here).
-          +
-          +## First compile of this modified IDE
-          +
-          +Use a local desktop Android Studio installation or, if authorized to host this source privately, the manual `Advanced Gradle Preview APK` workflow. The original source uses AGP 8.12.0, Gradle 8.13, JDK 17, compile SDK 36 and target SDK 28. The original upstream automation is retained; disable it in a personal repository if you do not want its Telegram/deployment steps. The package name, version and test signing config are unchanged. Android may reject installing over your existing Sketchware due to different signing keys; back up all projects first. Do not uninstall your only working IDE just to test this preview.
-          +
-          +## Using Advanced Gradle Mode
-          +
-          +1. Install the compiled preview only after backing up projects. Open the drawer and choose Advanced Gradle Mode.
-          +2. Import a trusted, complete Gradle ZIP or type the root path on shared storage. It must contain `settings.gradle`/`settings.gradle.kts` and the Gradle wrapper files.
-          +3. Install/configure a compatible terminal environment separately (e.g. ACS terminal). Verify `java -version`, `echo "$ANDROID_HOME"`, `ls "$HOME/android-sdk"`. Give the terminal access to shared storage. Termux alone does not provide a complete compatible SDK/NDK; it needs a separate toolchain setup. The script looks for `$HOME/.androidide/aapt2` or `aapt2` on PATH, or honors `AAPT2_OVERRIDE`.
-          +4. Select `tasks` first, tap Prepare build & copy command, then paste the command into the terminal. Run only source and generated scripts you trust; shared storage is not a secure boundary, and Gradle executes project-defined code.
-          +5. Return to the preview, tap Refresh build result. If `tasks` succeeds, try `assembleDebug` on a small project before a native emulator project.
-          +6. If a build succeeds, APK/AAB files (if any) appear under the displayed `artifacts` directory with module-relative paths. A successful `tasks` invocation does not create an APK. Failed or killed terminals may leave a run marked started; prepare a new run. The app does not manage or cancel external processes.
-          +
-          +## Not yet implemented or verified
-          +
-          +No internal Gradle Tooling API, NDK installer, CMake manager, Git UI, source editor for imported Gradle projects, automatic toolchain downloads, or integration of the Omnidroid/RetroArch sources. This preview does not make NDK/AGP compatibility automatic. Native projects need Android-host-compatible tools, appropriate SDK/NDK versions, full submodules, and potentially additional patches. Any build logic relying on original absolute paths or files outside the project may fail in the private copy.
-          +
-          +The Android application itself was not compiled because the execution environment has no Android SDK/Gradle installation. The two pure-Java helpers were compiled with the available JDK and tested on Linux with a mock Gradle wrapper. The Android manifest was parsed. No on-device UI, actual Gradle APK, native emulator build or regression test of the existing Sketchware features was performed.
-          +
-          +## Local helper tests
-          +
-          +Run `bash advanced-tests/run.sh` with JDK 17+ and Bash on Linux. Tests include valid ZIP extraction, unsafe path rejection, missing Gradle root, task validation, shell quoting, script syntax, mocked build success and failure, artifact copying and duplicate run rejection. These tests do not compile an Android application.
-          +
-          +## Preview v0.2
-          +Adds module-qualified/custom single Gradle tasks, optional offline mode, and an explicitly confirmed Termux RUN_COMMAND integration. Termux is an optional external backend, not a bundled compiler. Configure its SDK/JDK/NDK/CMake separately; use the official RUN_COMMAND permission and allow-external-apps setting only for trusted apps. No automatic execution on import. Copy-command fallback remains. Existing Sketchware compiler and package name remain unchanged; back up projects before installing a differently signed build.
-          +
-          +## Preview v0.3 — Advanced Studio (experimental local backend)
-          +Open Advanced Gradle Mode > Open Advanced Studio (local build). Original v0.2 external builds are unchanged. New: app-private command console (`/system/bin/sh -c`, not interactive PTY); component ZIP import for JDK/SDK/Gradle/NDK/CMake/Ninja/Bash; ARM64 ELF and layout checks; live-tail log and explicit command/build confirmation; local Gradle launcher using installed distribution or project wrapper; isolated project copy, AAPT2 override, local SDK/NDK/CMake paths and APK/AAB collection; system APK installer launch. Stop requests terminate the immediate process; child processes may remain. Keep the screen open during work. No automatic downloads or bundled JDK/SDK/NDK. ZIP must contain relocatable Android-host tools, with required symlinks dereferenced. Merely passing the ARM64 header check does not guarantee Bionic/SELinux, JDK or AGP compatibility. Android-host Gradle native libraries may need patches. This is a personal sideload development preview retaining upstream targetSdk 28; modern target SDK app-data executable restrictions apply. No root, sandbox bypass or automatic execution of imported files.
-          +
-          +Toolchain ZIP layouts: JDK `bin/java`, `lib/...`; SDK `platforms/android-XX/android.jar`, `build-tools/VERSION/aapt2` and all corresponding build tools; Gradle `bin/gradle`, `lib/...`; NDK `source.properties`, `toolchains/llvm/prebuilt/HOST/bin/clang`; CMake `bin/cmake`; Ninja `bin/ninja`; Bash `bin/bash`. Each may have one enclosing directory. Tools in another application's private directory cannot simply be reused. Import only trusted binaries. Run console `pwd; uname -m; id` first, then toolchain diagnostics, then a small trusted project (`tasks`, `assembleDebug`), then native projects. Missing dependencies require network access or cache. NDK/CMake imported paths are supplied to Gradle but native host build support is unverified. No source editor or interactive terminal in this version. Local Java/Kotlin compilation and synthetic helper tests pass; Android execution and native emulator builds require device testing.
-          --- /dev/null
-          +++ b/advanced-tests/GradleJobTest.java
-          @@ -0,0 +1,40 @@
-          +import pro.sketchware.advanced.*;
-          +import java.io.*;
-          +import java.nio.file.*;
-          +import java.util.zip.*;
-          +
-          +public class GradleJobTest {
-          +    static void check(boolean v) { if (!v) throw new AssertionError(); }
-          +    static byte[] zip(String[] entries) throws Exception {
-          +        ByteArrayOutputStream b = new ByteArrayOutputStream();
-          +        try (ZipOutputStream z = new ZipOutputStream(b)) {
-          +            for (String name : entries) { z.putNextEntry(new ZipEntry(name)); z.write("x".getBytes()); z.closeEntry(); }
-          +        }
-          +        return b.toByteArray();
-          +    }
-          +    public static void main(String[] args) throws Exception {
-          +        File base = new File(args[0]); base.mkdirs();
-          +        File root = new File(base,"project with 'quote'"); root.mkdirs();
-          +        Files.writeString(new File(root,"settings.gradle").toPath(), "");
-          +        new File(root,"gradle/wrapper").mkdirs();
-          +        Files.writeString(new File(root,"gradle/wrapper/gradle-wrapper.jar").toPath(), "mock");
-          +        Files.writeString(new File(root,"gradle/wrapper/gradle-wrapper.properties").toPath(), "mock");
-          +        Files.writeString(new File(root,"gradlew").toPath(), "#!/bin/bash\nset -e\n[ \"$1\" = assembleDebug ] || exit 42\nmkdir -p app/build/outputs/apk/debug\nprintf mock > app/build/outputs/apk/debug/app-debug.apk\n");
-          +        File run = new File(base,"run"); run.mkdirs();
-          +        Files.writeString(new File(run,"run.sh").toPath(), GradleJob.script(root, run, "assembleDebug"));
-          +        File fail = new File(base,"fail"); fail.mkdirs();
-          +        Files.writeString(new File(fail,"run.sh").toPath(), GradleJob.script(root, fail, "assembleRelease"));
-          +        try { GradleJob.script(root, run, "bad; command"); throw new AssertionError(); } catch(IOException expected) {}
-          +        check(GradleJob.script(root, run, ":app:assembleFreeDynamicDebug", true).contains("args+=(--offline)"));
-          +        for (String bad : new String[]{"--offline", "a b", "a$(id)", "a;id", "a::b"}) {
-          +            try { GradleJob.validate(root,bad); throw new AssertionError(bad); } catch(IOException expected) {}
-          +        }
-          +        File extracted = ProjectZip.extract(new ByteArrayInputStream(zip(new String[]{"repo/settings.gradle.kts","repo/gradlew"})), new File(base,"valid"));
-          +        check(extracted.getName().equals("repo"));
-          +        try { ProjectZip.extract(new ByteArrayInputStream(zip(new String[]{"../escape"})), new File(base,"invalid")); throw new AssertionError(); } catch(IOException expected) {}
-          +        check(!new File(base,"escape").exists()); check(!new File(base,"invalid").exists());
-          +        try { ProjectZip.extract(new ByteArrayInputStream(zip(new String[]{"no-root.txt"})), new File(base,"no-root")); throw new AssertionError(); } catch(IOException expected) {}
-          +        check(!new File(base,"no-root").exists());
-          +        System.out.println("Java validation and ZIP tests passed");
-          +    }
-          +}
-          --- /dev/null
-          +++ b/advanced-tests/StudioToolsTest.java
-          @@ -0,0 +1,24 @@
-          +import pro.sketchware.advanced.StudioTools;
-          +import java.io.*;
-          +import java.nio.file.*;
-          +import java.util.*;
-          +import java.util.zip.*;
-          +public class StudioToolsTest {
-          +    static void check(boolean b){if(!b)throw new AssertionError();}
-          +    static byte[] elf(int machine){byte[] b=new byte[64];b[0]=127;b[1]='E';b[2]='L';b[3]='F';b[4]=2;b[5]=1;b[18]=(byte)machine;return b;}
-          +    static byte[] zip(Map<String,byte[]> files)throws Exception{ByteArrayOutputStream out=new ByteArrayOutputStream();try(ZipOutputStream z=new ZipOutputStream(out)){for(Map.Entry<String,byte[]> f:files.entrySet()){z.putNextEntry(new ZipEntry(f.getKey()));z.write(f.getValue());z.closeEntry();}}return out.toByteArray();}
-          +    static File importKit(File dest,String type,Map<String,byte[]> files)throws Exception{return StudioTools.importZip(new ByteArrayInputStream(zip(files)),dest,type);}
-          +    public static void main(String[] args)throws Exception{
-          +        File base=new File(args[0]);base.mkdirs();byte[] text={1};
-          +        File jdk=importKit(new File(base,"jdk"),"jdk",Map.of("jdk17/bin/java",elf(183),"jdk17/lib/test",text));check(jdk.getName().equals("jdk17"));check(new File(jdk,"bin/java").canExecute());
-          +        try{importKit(new File(base,"wrong"),"jdk",Map.of("bin/java",elf(62)));throw new AssertionError();}catch(IOException expected){}check(!new File(base,"wrong").exists());
-          +        try{importKit(new File(base,"escape"),"jdk",Map.of("../outside",text));throw new AssertionError();}catch(IOException expected){}check(!new File(base,"outside").exists());check(!new File(base,"escape").exists());
-          +        File sdk=importKit(new File(base,"sdk"),"sdk",Map.of("build-tools/9.0/aapt2",elf(183),"build-tools/36.0.0/aapt2",elf(183),"platforms/android-36/android.jar",text));check(StudioTools.probeFile(sdk,"sdk").getParentFile().getName().equals("36.0.0"));
-          +        try{importKit(new File(base,"bad-sdk"),"sdk",Map.of("build-tools/36/aapt2",elf(183)));throw new AssertionError();}catch(IOException expected){}
-          +        File gradle=importKit(new File(base,"gradle"),"gradle",Map.of("bin/gradle",text,"lib/gradle-gradle-cli-main-8.13.jar",text));check(StudioTools.gradleLauncher(gradle)!=null);
-          +        File project=new File(base,"project");new File(project,"app/src/main/java/build").mkdirs();new File(project,"app/build/outputs/apk/debug").mkdirs();Files.writeString(new File(project,"app/build.gradle").toPath(),"");Files.writeString(new File(project,"app/src/main/java/build/A.java").toPath(),"class A{}");Files.writeString(new File(project,"app/build/outputs/apk/debug/app.apk").toPath(),"old");
-          +        File target=new File(base,"copy");StudioTools.copyProject(project,target);check(new File(target,"app/src/main/java/build/A.java").exists());check(!new File(target,"app/build").exists());
-          +        File apk=new File(target,"app/build/outputs/apk/debug/test.apk");apk.getParentFile().mkdirs();Files.writeString(apk.toPath(),"mock");File out=new File(base,"out");check(StudioTools.collectArtifacts(target,out)==1);check(new File(out,"app/build/outputs/apk/debug/test.apk").exists());
-          +        System.out.println("StudioTools tests passed (ZIP layout, ARM64 header, unsafe paths, version selection, private project copy, artifact export). Synthetic fixtures only; not Android executable tests.");
-          +    }
-          +}
-          --- /dev/null
-          +++ b/advanced-tests/run.sh
-          @@ -0,0 +1,19 @@
-          +#!/usr/bin/env bash
-          +set -eu
-          +cd "$(dirname "$0")/.."
-          +tmp=$(mktemp -d)
-          +trap 'rm -rf "$tmp"' EXIT
-          +javac -d "$tmp/classes" app/src/main/java/pro/sketchware/advanced/{GradleJob,ProjectZip}.java advanced-tests/GradleJobTest.java
-          +java -cp "$tmp/classes" GradleJobTest "$tmp/test"
-          +mkdir -p "$tmp/sdk" "$tmp/home"
-          +export ANDROID_HOME="$tmp/sdk" HOME="$tmp/home"
-          +bash -n "$tmp/test/run/run.sh"
-          +bash "$tmp/test/run/run.sh"
-          +test "$(cat "$tmp/test/run/exit.txt")" = 0
-          +test -f "$tmp/test/run/artifacts/app/build/outputs/apk/debug/app-debug.apk"
-          +if bash "$tmp/test/fail/run.sh"; then echo 'Expected failure'; exit 1; fi
-          +test "$(cat "$tmp/test/fail/exit.txt")" = 42
-          +if bash "$tmp/test/run/run.sh"; then echo 'Expected duplicate run rejection'; exit 1; fi
-          +echo 'Mock terminal success, failure, artifact copy and duplicate-run tests passed.'
-          +javac -d "$tmp/classes" app/src/main/java/pro/sketchware/advanced/StudioTools.java advanced-tests/StudioToolsTest.java
-          +java -cp "$tmp/classes" StudioToolsTest "$tmp/studio"
-          --- a/app/src/main/AndroidManifest.xml
-          +++ b/app/src/main/AndroidManifest.xml
-          @@ -15,6 +15,8 @@
-               <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-           
-          +    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
-          +
-               <application
-                   android:name=".SketchApplication"
-                   android:allowBackup="true"
-          @@ -26,6 +28,12 @@
-                   android:theme="@style/Theme.SketchwarePro"
-                   android:usesCleartextTraffic="true"
-                   tools:targetApi="p">
-          +        <activity android:name=".advanced.AdvancedStudioActivity"
-          +            android:exported="false"
-          +            android:configChanges="orientation|screenSize|keyboardHidden" />
-          +        <activity android:name=".advanced.AdvancedGradleActivity"
-          +            android:exported="false" />
-          +
-                   <activity
-                       android:name=".activities.iconcreator.IconCreatorActivity"
-                       android:exported="false"
-          --- a/app/src/main/java/com/besome/sketch/MainDrawer.java
-          +++ b/app/src/main/java/com/besome/sketch/MainDrawer.java
-          @@ -30,6 +30,7 @@
-           import pro.sketchware.utility.UI;
-           
-           public class MainDrawer extends NavigationView {
-          +    private static final int ADVANCED_GRADLE = 0x0f770001;
-               private static final int DEF_STYLE_RES = R.style.Widget_SketchwarePro_NavigationView_Main;
-           
-               public MainDrawer(@NonNull Context context) {
-          @@ -56,6 +57,8 @@
-           
-                   addHeaderView(headerView);
-                   inflateMenu(R.menu.main_drawer_menu);
-          +        getMenu().add(0, ADVANCED_GRADLE, 0, "Advanced Gradle Mode")
-          +                .setIcon(R.drawable.ic_mtrl_settings);
-                   setNavigationItemSelectedListener(item -> {
-                       initializeSocialLinks(item.getItemId());
-                       initializeDrawerItems(item.getItemId());
-          @@ -84,7 +87,9 @@
-           
-               private void initializeDrawerItems(@IdRes int id) {
-                   Activity activity = unwrap(getContext());
-          -        if (id == R.id.about_team) {
-          +        if (id == ADVANCED_GRADLE) {
-          +            activity.startActivity(new Intent(activity, pro.sketchware.advanced.AdvancedGradleActivity.class));
-          +        } else if (id == R.id.about_team) {
-                       Intent intent = new Intent(activity, AboutActivity.class);
-                       intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                       activity.startActivity(intent);
-          --- /dev/null
-   
+    - name: Checkout workflow input files
+      uses: actions/checkout@v4
+      with:
+        path: build-input
+        persist-credentials: false
+    - name: Checkout exact Sketchware Pro v7.0.0
+      uses: actions/checkout@v4
+      with:
+        repository: Sketchware-Pro/Sketchware-Pro
+        ref: 6cb661804e4319eca970fa59d72da16203828a4a
+        persist-credentials: false
+        path: source
+    - name: Apply Advanced Gradle v0.3 source patch
+      shell: bash
+      run: |
+        set -euo pipefail
+        input="$GITHUB_WORKSPACE/build-input/.github/workflows"
+        patch="$RUNNER_TEMP/advanced.patch"
+        test "$(git rev-parse HEAD)" = 6cb661804e4319eca970fa59d72da16203828a4a
+        test -s "$input/advanced-v03.part-00.txt"
+        test -s "$input/advanced-v03.part-01.txt"
+        cat "$input/advanced-v03.part-00.txt" "$input/advanced-v03.part-01.txt" | base64 --decode | gzip -d > "$patch"
+        printf '%s  %s\n' '62dd9f6f79b5ce588e658a81f1d5285ff9a19b546c039ee449275ce12b60348a' "$patch" | sha256sum -c -
+        git apply --check "$patch"
+        git apply "$patch"
+        test -s app/src/main/java/pro/sketchware/advanced/AdvancedStudioActivity.java
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '21'
+    - name: Setup Android SDK Manager
+      uses: android-actions/setup-android@v4
+      with:
+        cmdline-tools-version: '12266719'
+        packages: platform-tools
+    - name: Install SDK packages
+      run: sdkmanager --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'platform-tools'
+    - name: Test Gradle bridge
+      run: bash advanced-tests/run.sh
+    - name: Compile modified Sketchware
+      shell: bash
+      run: |
+        set -euo pipefail
+        bash gradlew --no-daemon --console=plain :app:assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/advanced-build.log"
+    - name: Verify APK
+      shell: bash
+      run: |
+        set -euo pipefail
+        find app/build/outputs/apk/debug -name '*.apk' -type f -print0 > "$RUNNER_TEMP/apks.list"
+        test -s "$RUNNER_TEMP/apks.list"
+        while IFS= read -r -d '' apk; do
+          unzip -tq "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+        done < "$RUNNER_TEMP/apks.list"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: sketchware-advanced-v03-debug-apk
+        path: source/app/build/outputs/apk/debug/*.apk
+        if-no-files-found: error
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: sketchware-advanced-v03-build-log
+        path: ${{ runner.temp }}/advanced-build.log
+        if-no-files-found: ignore
